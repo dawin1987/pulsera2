@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Ficha Médica - Pulsera QR</title>
+<meta name="theme-color" content="#0b74de" />
+<link rel="manifest" href="/manifest.json">
+<style>
+  :root{--bg:#f3f7fb;--card:#fff;--primary:#0b74de;--accent:#2dbf73;--muted:#7b8aa3}
+  *{box-sizing:border-box}
+  body{font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);margin:0;padding:18px;}
+  .wrap{max-width:520px;margin:10px auto}
+  .card{background:var(--card);border-radius:14px;padding:20px;box-shadow:0 6px 20px rgba(15,23,42,0.08)}
+  h1{color:var(--primary);text-align:center;margin:0 0 8px;font-size:20px}
+  .idrow{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .badge{background:linear-gradient(90deg,var(--primary),#1a9cff);color:white;padding:6px 10px;border-radius:8px;font-weight:600}
+  .muted{color:var(--muted);font-size:14px}
+  form .row{display:flex;gap:10px}
+  input[type=text], input[type=password], select, textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #e6eef9;font-size:15px}
+  textarea{min-height:80px;resize:vertical}
+  .actions{display:flex;gap:10px;margin-top:10px}
+  .btn{flex:1;padding:12px;border-radius:10px;border:0;font-weight:700;cursor:pointer}
+  .btn.primary{background:var(--primary);color:white}
+  .btn.ghost{background:transparent;border:1px solid #d7e7ff;color:var(--primary)}
+  .btn.success{background:var(--accent);color:white}
+  .center{text-align:center}
+  .small{font-size:13px;color:var(--muted)}
+  .hidden{display:none}
+  .notice{padding:10px;border-radius:10px;background:#eef9f2;color:#064b2e;margin-bottom:10px}
+  @media (max-width:520px){.card{padding:16px}}
+</style>
+</head>
+<body>
+<div class="wrap card">
+  <h1>Ficha Médica — Pulsera QR</h1>
+  <div class="idrow">
+    <div class="badge">ID</div>
+    <div style="flex:1">
+      <div id="userId" class="muted">Cargando...</div>
+      <div id="statusLine" class="small">Escanea la pulsera para ver la información</div>
+    </div>
+  </div>
+
+  <div id="content">
+    <!-- Mensajes y formularios se inyectan aquí -->
+  </div>
+
+  <div id="foot" class="center small" style="margin-top:12px">Versión PWA — seguro para emergencias</div>
+</div>
+
+<script>
+// -------------- CONFIG ----------------
+const API_URL = "https://script.google.com/macros/s/AKfycbxHyfV4QSrl_PAXL54EBraKW-HGYs0gJlengCxF_hA-YJidZqV9hcnmcVVpqFRovz6x/exec"; // tu webapp
+const QUERY = new URLSearchParams(window.location.search);
+const USER_ID = QUERY.get('id');
+// -------------------------------------
+
+document.getElementById('userId').innerText = USER_ID || '(ID no proporcionado)';
+
+if (!USER_ID) {
+  renderMessage('ID no encontrado en la URL. Asegúrate de que la URL tenga ?id=PULS0001');
+} else {
+  loadData();
+}
+
+function renderMessage(msg, type='info'){
+  const content = document.getElementById('content');
+  content.innerHTML = `<div class=\"notice\">${escapeHtml(msg)}</div>`;
+}
+
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+async function loadData(){
+  setStatus('Cargando información...');
+  try{
+    const res = await fetch(`${API_URL}?id=${encodeURIComponent(USER_ID)}`);
+    const json = await res.json();
+    if (json.error) {
+      renderCreateForm();
+      setStatus('Ficha vacía — puedes registrar datos.');
+      return;
+    }
+    renderView(json);
+    setStatus('Ficha cargada');
+  }catch(err){
+    renderMessage('Error conectando al servidor. Si estás offline, la app cargará en modo lectura si ya visitaste esta pulsera antes.');
+    console.error(err);
+    setStatus('Sin conexión');
+  }
+}
+
+function setStatus(t){document.getElementById('statusLine').innerText = t}
+
+// ---------- RENDERS ------------
+
+function renderCreateForm(){
+  document.getElementById('content').innerHTML = `
+    <div class=\"small center\">Esta pulsera no tiene datos aún. Registra los datos de quien la porte.</div>
+    <form id=\"mainForm\"> 
+      <input id=\"Nombre\" type=\"text\" placeholder=\"Nombre completo\" required />
+      <input id=\"Cedula\" type=\"text\" placeholder=\"Cédula\" />
+      <input id=\"Direccion\" type=\"text\" placeholder=\"Dirección\" />
+      <input id=\"Telefono\" type=\"text\" placeholder=\"Teléfono personal\" />
+      <input id=\"Emergencia\" type=\"text\" placeholder=\"Teléfono emergencia\" />
+      <input id=\"TipoSangre\" type=\"text\" placeholder=\"Tipo de sangre\" />
+      <input id=\"Alergias\" type=\"text\" placeholder=\"Alergias\" />
+      <input id=\"Padre\" type=\"text\" placeholder=\"Nombre del padre\" />
+      <input id=\"Madre\" type=\"text\" placeholder=\"Nombre de la madre\" />
+      <input id=\"Esposa\" type=\"text\" placeholder=\"Nombre de esposa(o)\" />
+      <input id=\"pinSet\" type=\"password\" placeholder=\"Crea un PIN para editar (4-8 dígitos)\" required />
+      <div class=\"actions\"> 
+        <button class=\"btn primary\" type=\"button\" onclick=\"createRecord()\">Guardar y generar código de edición</button>
+      </div>
+    </form>`;
+}
+
+function renderView(data){
+  // build read-only view
+  const content = document.getElementById('content');
+  const fields = ['Nombre','Cedula','Direccion','Telefono','Emergencia','TipoSangre','Alergias','Padre','Madre','Esposa'];
+  let html = '<div class="small center">Datos registrados. Para editar necesita PIN o token de edición.</div>';
+  html += '<div style="margin-top:10px">';
+  fields.forEach(f=>{
+    html += `<div style="margin-bottom:8px"><strong>${f}:</strong> ${escapeHtml(data[f]||'—')}</div>`;
+  });
+  html += '</div>';
+  html += `<div class="actions" style="margin-top:14px">
+            <button class="btn ghost" onclick="showEditPrompt()">Editar (PIN)</button>
+            <button class="btn success" onclick="showTokenPrompt()">Editar (Token)</button>
+           </div>`;
+  content.innerHTML = html;
+}
+
+function showEditPrompt(){
+  document.getElementById('content').innerHTML = `
+    <div class="small center">Introduce el PIN para poder editar</div>
+    <input id="pinInput" type="password" placeholder="PIN" />
+    <div class="actions">
+      <button class="btn primary" onclick="validatePINForEdit()">Validar PIN</button>
+      <button class="btn ghost" onclick="loadData()">Cancelar</button>
+    </div>`;
+}
+
+function showTokenPrompt(){
+  document.getElementById('content').innerHTML = `
+    <div class="small center">Introduce el token de edición (se genera al guardar por primera vez)</div>
+    <input id="tokenInput" type="text" placeholder="Token de edición" />
+    <div class="actions">
+      <button class="btn primary" onclick="validateTokenForEdit()">Validar token</button>
+      <button class="btn ghost" onclick="loadData()">Cancelar</button>
+    </div>`;
+}
+
+async function validatePINForEdit(){
+  const pin = document.getElementById('pinInput').value;
+  if (!pin) return alert('Ingresa PIN');
+  const payload = {action:'validatePIN', ID: USER_ID, PIN: pin};
+  const res = await postAPI(payload);
+  if (res && res.valid) {
+    renderEditForm(res.data);
+  } else alert('PIN incorrecto');
+}
+
+async function validateTokenForEdit(){
+  const token = document.getElementById('tokenInput').value;
+  if (!token) return alert('Ingresa token');
+  const payload = {action:'validateToken', ID: USER_ID, token};
+  const res = await postAPI(payload);
+  if (res && res.valid) {
+    renderEditForm(res.data);
+  } else alert('Token inválido');
+}
+
+function renderEditForm(data){
+  const content = document.getElementById('content');
+  const fields = ['Nombre','Cedula','Direccion','Telefono','Emergencia','TipoSangre','Alergias','Padre','Madre','Esposa'];
+  let html = '<form id="editForm">';
+  fields.forEach(f=>{
+    const val = data && data[f] ? data[f] : '';
+    html += `<input id="${f}" type="text" value="${escapeHtml(val)}" placeholder="${f}" />`;
+  });
+  html += `<input id="pinConfirm" type="password" placeholder="Tu PIN (para confirmar cambios)" />`;
+  html += `<div class="actions"><button class="btn primary" type="button" onclick="saveUpdate()">Guardar cambios</button>
+           <button class="btn ghost" type="button" onclick="loadData()">Cancelar</button></div></form>`;
+  content.innerHTML = html;
+}
+
+async function createRecord(){
+  const payload = collectFormValues();
+  const pin = document.getElementById('pinSet').value;
+  if (!pin || pin.length<4) return alert('Crea un PIN de 4 dígitos mínimo');
+  payload.action = 'create';
+  payload.ID = USER_ID;
+  payload.PIN = pin;
+  const res = await postAPI(payload);
+  if (res && res.success){
+    // show token to user
+    document.getElementById('content').innerHTML = `<div class=\"notice\">Registro creado con éxito. Copia y guarda el token de edición: <strong>${res.editToken}</strong></div><div class=\"small center\">Con ese token podrás editar sin PIN. Guárdalo en un lugar seguro.</div>`;
+    setStatus('Registro creado');
+  } else {
+    alert('Error guardando.');
+  }
+}
+
+function collectFormValues(){
+  const fields = ['Nombre','Cedula','Direccion','Telefono','Emergencia','TipoSangre','Alergias','Padre','Madre','Esposa'];
+  const out = {};
+  fields.forEach(f=>{ const el=document.getElementById(f); out[f]=el?el.value:''});
+  return out;
+}
+
+async function saveUpdate(){
+  const payload = collectFormValues();
+  const pin = document.getElementById('pinConfirm').value;
+  if (!pin) return alert('Confirma tu PIN');
+  payload.action = 'update';
+  payload.ID = USER_ID;
+  payload.PIN = pin;
+  const res = await postAPI(payload);
+  if (res && res.success){
+    alert('Cambios guardados');
+    loadData();
+  } else {
+    alert('Error: PIN inválido o no se pudo guardar');
+  }
+}
+
+async function postAPI(payload){
+  try{
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  }catch(err){
+    console.error(err); alert('Error de conexión');
+  }
+}
+
+// register service worker for PWA offline caching
+if ('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('/sw.js').then(()=>console.log('SW registrado')).catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
